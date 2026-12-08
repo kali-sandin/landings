@@ -869,3 +869,106 @@
   resize(); init(); step();
   window.addEventListener('resize', () => { resize(); init(); }, { passive: true });
 })();
+
+(() => {
+  const avatar = document.querySelector('.brand-avatar');
+  const logo = avatar.querySelector('.brand-logo');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let clicks = 0;
+  let audio;
+
+  async function playTransitionSound(igniting) {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    audio ??= new Audio();
+    if (audio.state !== 'running') await audio.resume();
+    const start = audio.currentTime;
+
+    function tone(type, from, to, delay, duration, volume) {
+      const time = start + delay;
+      const oscillator = audio.createOscillator();
+      const envelope = audio.createGain();
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(from, time);
+      oscillator.frequency.exponentialRampToValueAtTime(to, time + duration);
+      envelope.gain.setValueAtTime(.0001, time);
+      envelope.gain.exponentialRampToValueAtTime(volume, time + .18);
+      envelope.gain.exponentialRampToValueAtTime(.0001, time + duration);
+      oscillator.connect(envelope).connect(audio.destination);
+      oscillator.start(time);
+      oscillator.stop(time + duration);
+    }
+
+    if (!igniting) {
+      tone('sine', 392, 392, 0, 1.9, .044);
+      tone('sine', 523.25, 523.25, .16, 1.75, .033);
+      tone('sine', 659.25, 659.25, .34, 1.55, .023);
+      return;
+    }
+
+    tone('triangle', 115, 49, .24, 2.45, .095);
+    const duration = 2.65;
+    const noise = audio.createBuffer(1, Math.ceil(audio.sampleRate * duration), audio.sampleRate);
+    const samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    const fire = audio.createBufferSource();
+    fire.buffer = noise;
+    const filter = audio.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(190, start);
+    filter.frequency.exponentialRampToValueAtTime(1250, start + .9);
+    filter.frequency.exponentialRampToValueAtTime(220, start + duration);
+    const envelope = audio.createGain();
+    envelope.gain.setValueAtTime(.0001, start);
+    envelope.gain.exponentialRampToValueAtTime(.24, start + .78);
+    envelope.gain.exponentialRampToValueAtTime(.0001, start + duration);
+    fire.connect(filter).connect(envelope).connect(audio.destination);
+    fire.start(start);
+  }
+
+  function releaseEmbers(igniting) {
+    const { width, height } = avatar.getBoundingClientRect();
+    for (let i = 0; i < 36; i++) {
+      const angle = i * Math.PI * 2 / 36;
+      const x = Math.cos(angle);
+      const y = Math.sin(angle);
+      const ember = document.createElement('span');
+      ember.className = 'brand-ember';
+      ember.style.left = `${50 + x * 41}%`;
+      ember.style.top = `${50 + y * 35}%`;
+      ember.style.setProperty('--size', `${2 + Math.random() * 4}px`);
+      avatar.append(ember);
+
+      const reach = 0.6 + Math.random() * 0.4;
+      const driftX = x * width * 0.23 * reach;
+      const driftY = (y * 0.11 - 0.30) * height * reach;
+      const flight = ember.animate([
+        { opacity: 0, transform: 'translate(-50%, -50%) scale(.3)' },
+        { opacity: igniting ? 1 : .55, offset: .19 },
+        { opacity: 0, transform: `translate(${driftX}px, ${driftY}px) rotate(${x * 34}deg) scale(.25)` },
+      ], {
+        delay: (igniting ? 430 : 0) + Math.random() * (igniting ? 1050 : 490),
+        duration: 720 + Math.random() * 650,
+        easing: 'ease-out',
+        fill: 'backwards',
+      });
+      flight.onfinish = () => ember.remove();
+    }
+  }
+
+  logo.addEventListener('click', () => {
+    if (avatar.dataset.transition || ++clicks < 5) return;
+    clicks = 0;
+
+    const igniting = avatar.dataset.form !== 'kali';
+    avatar.dataset.form = igniting ? 'kali' : 'lotus';
+    playTransitionSound(igniting).catch(() => {
+      // The visual transition still works when the browser blocks audio.
+    });
+    if (reducedMotion.matches) return;
+
+    avatar.dataset.transition = igniting ? 'ignite' : 'settle';
+    releaseEmbers(igniting);
+    setTimeout(() => delete avatar.dataset.transition, 3000);
+  });
+})();
